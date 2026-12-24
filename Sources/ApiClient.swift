@@ -15,12 +15,17 @@ struct Snapshot {
     var using: Bool
     var usingText: String
     var orderNo: String?
+    /// true = 已签约微信免密代扣
+    var signed: Bool?
 }
 
 struct CloseResult {
     var orderNo: String
     var closed: Bool
-    var money: String
+    /// 本次消费，单位：厘（1 元 = 1000 厘）
+    var consumeMoney: Int?
+    /// 结算后剩余的预扣额，单位：厘
+    var preDeductAfter: Int?
 }
 
 enum ApiError: Error, LocalizedError {
@@ -192,17 +197,34 @@ struct ApiClient {
         return "?"
     }
 
-    static func snapshot(_ s: Session, sn: String) async throws -> Snapshot {
-        var snap = Snapshot(balance: "?", using: false, usingText: "", orderNo: nil)
+    /// 一卡通余额 + 微信免密代扣签约状态。未签约（signStatus=0）时服务端不给 amount。
+    static func campusInfo(_ s: Session) async -> (amount: String?, signStatus: Int?)? {
+        guard let j = try? await call("GET", "/settlement/campus/userInfo", params: authParams(s)),
+              (j["success"] as? Bool) == true,
+              let d = j["data"] as? [String: Any] else { return nil }
+        return (strVal(d["amount"]), intVal(d["signStatus"]))
+    }
 
-        var w = try await call("GET", "/account/wallet/money", params: authParams(s))
-        if (w["success"] as? Bool) != true {
-            w = try await call("GET", "/account/wallet", params: authParams(s))
+    static func snapshot(_ s: Session, sn: String) async throws -> Snapshot {
+        var snap = Snapshot(balance: "?", using: false, usingText: "", orderNo: nil, signed: nil)
+
+        // 首选一卡通真实余额（含签约状态）；失败再退回钱包余额
+        if let ci = await campusInfo(s) {
+            snap.signed = ci.signStatus == 1
+            if let a = ci.amount, let n = Double(a), n.isFinite {
+                snap.balance = String(format: "%.2f", n)
+            }
         }
-        if intVal(w["errorCode"]) == 8 {
-            throw ApiError.session((w["errorMessage"] as? String) ?? "会话失效")
+        if snap.balance == "?" {
+            var w = try await call("GET", "/account/wallet/money", params: authParams(s))
+            if (w["success"] as? Bool) != true {
+                w = try await call("GET", "/account/wallet", params: authParams(s))
+            }
+            if intVal(w["errorCode"]) == 8 {
+                throw ApiError.session((w["errorMessage"] as? String) ?? "会话失效")
+            }
+            if (w["success"] as? Bool) == true { snap.balance = parseBalance(w) }
         }
-        if (w["success"] as? Bool) == true { snap.balance = parseBalance(w) }
 
         if sn.isEmpty {
             snap.usingText = "未设置设备码"
@@ -316,14 +338,15 @@ struct ApiClient {
             }
         }
 
-        var money = ""
+        var consume: Int?
+        var preAfter: Int?
         if let c = try? await call("POST", "/order/consumeOrder/result/query",
                                    form: authForm(s, ["snCode": sn, "orderNo": orderNo])),
-           (c["success"] as? Bool) == true, let d = c["data"] as? [String: Any],
-           let m = intVal(d["consumeMoney"]) {
-            money = String(format: "¥%.3f", Double(m) / 1000.0)
+           (c["success"] as? Bool) == true, let d = c["data"] as? [String: Any] {
+            consume = intVal(d["consumeMoney"])
+            preAfter = intVal(d["preDeductMoneyAfter"])
         }
-        return CloseResult(orderNo: orderNo, closed: closed, money: money)
+        return CloseResult(orderNo: orderNo, closed: closed, consumeMoney: consume, preDeductAfter: preAfter)
     }
 
     // MARK: - 账单

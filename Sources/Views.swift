@@ -81,9 +81,17 @@ struct HomeView: View {
             List {
                 Section {
                     HStack {
-                        Text("余额")
+                        Text("一卡通余额")
                         Spacer()
                         Text("¥\(model.balance)").font(.title3.weight(.bold))
+                    }
+                    if let signed = model.signed {
+                        HStack {
+                            Text("扣费方式")
+                            Spacer()
+                            Text(signed ? "微信免密代扣（已签约）" : "未签约")
+                                .foregroundStyle(signed ? Color.green : Color.secondary)
+                        }
                     }
                     HStack {
                         Text("状态")

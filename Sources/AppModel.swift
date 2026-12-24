@@ -7,6 +7,7 @@ final class AppModel: ObservableObject {
     @Published var balance: String = "?"
     @Published var using: Bool = false
     @Published var usingText: String = ""
+    @Published var signed: Bool? = nil
     @Published var snCode: String
     @Published var busy: Bool = false
     @Published var showAlert: Bool = false
@@ -84,6 +85,7 @@ final class AppModel: ObservableObject {
         balance = "?"
         using = false
         usingText = ""
+        signed = nil
         bills = []
         showBills = false
     }
@@ -102,6 +104,7 @@ final class AppModel: ObservableObject {
             balance = snap.balance
             using = snap.using
             usingText = snap.usingText
+            signed = snap.signed
             if let no = snap.orderNo {
                 saveOrder(no)
             } else if !snap.using {
@@ -118,6 +121,7 @@ final class AppModel: ObservableObject {
             balance = snap.balance
             using = snap.using
             usingText = snap.usingText
+            signed = snap.signed
             if let no = snap.orderNo {
                 saveOrder(no)
             } else if !snap.using {
@@ -162,10 +166,18 @@ final class AppModel: ObservableObject {
             let r = try await ApiClient.closeWater(s, sn: snCode, cachedNo: orderNo)
             saveOrder(nil)
             await refreshQuiet()
-            var text = "订单号：\(r.orderNo)"
-            if !r.money.isEmpty { text += "\n本次消费：\(r.money)" }
-            if !r.closed { text += "\n服务端还没确认关完，稍后再看余额" }
-            setAlert(r.closed ? "✅ 已关水" : "⏳ 关水请求已发", text)
+            var lines = ["订单号：\(r.orderNo)"]
+            if let m = r.consumeMoney {
+                if m > 0 {
+                    let yuan = String(format: "%.2f", Double(m) / 1000.0)
+                    lines.append("本次消费 ¥\(yuan)")
+                    lines.append(signed == true ? "服务端已结算，按签约的微信免密代扣自动扣款" : "服务端已结算")
+                } else {
+                    lines.append("本次未产生费用")
+                }
+            }
+            if !r.closed { lines.append("服务端还没确认关完，稍后再看余额") }
+            setAlert(r.closed ? "✅ 已关水" : "⏳ 关水请求已发", lines.joined(separator: "\n"))
         } catch {
             handle(error, fallbackTitle: "关热水失败")
         }
