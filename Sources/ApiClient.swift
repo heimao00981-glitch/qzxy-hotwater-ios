@@ -26,6 +26,19 @@ struct DeviceInfo {
     var commType: Int?
 }
 
+struct BillItem {
+    var orderId: String
+    var consumeDate: String
+    var money: String
+    var desc: String
+}
+
+struct SnChoice: Identifiable {
+    let id = UUID()
+    var sn: String
+    var desc: String
+}
+
 struct CloseResult {
     var orderNo: String
     var closed: Bool
@@ -382,12 +395,16 @@ struct ApiClient {
 
     // MARK: - 账单
 
-    static func billList(_ s: Session) async throws -> [String] {
+    /// yyyy-MM，monthsAgo=0 本月，1 上个月……
+    static func monthString(_ monthsAgo: Int) -> String {
         let df = DateFormatter()
         df.dateFormat = "yyyy-MM"
         df.locale = Locale(identifier: "en_US_POSIX")
-        let month = df.string(from: Date())
+        let d = Calendar.current.date(byAdding: .month, value: -monthsAgo, to: Date()) ?? Date()
+        return df.string(from: d)
+    }
 
+    static func billItems(_ s: Session, month: String) async throws -> [BillItem] {
         let j = try await call("GET", "/order/query/account/bill/list",
                                params: authForm(s, ["month": month, "billRequestType": "2"]))
         if intVal(j["errorCode"]) == 8 {
@@ -405,10 +422,21 @@ struct ApiClient {
         }
         return arr.map { item in
             let b = (item["consumeBillDTO"] as? [String: Any]) ?? item
-            let date = (b["consumeDate"] as? String) ?? ""
-            let money = strVal(b["consumeMoney"]) ?? "0"
-            let desc = (b["description"] as? String) ?? ""
-            return "\(date)  ¥\(money)  \(desc)"
+            return BillItem(orderId: strVal(b["orderId"]) ?? "",
+                            consumeDate: (b["consumeDate"] as? String) ?? "",
+                            money: strVal(b["consumeMoney"]) ?? "0",
+                            desc: (b["description"] as? String) ?? "")
         }
+    }
+
+    /// 账单详情：带 deviceSnCode —— 没贴纸时靠它反查这台水表的设备码
+    static func billDetail(_ s: Session, orderId: String, consumeDate: String) async -> (sn: String, desc: String)? {
+        guard let j = try? await call("GET", "/order/query/account/bill/detail",
+                                      params: authForm(s, ["orderId": orderId, "consumeDate": consumeDate])),
+              (j["success"] as? Bool) == true,
+              let d = j["data"] as? [String: Any] else { return nil }
+        let sn = strVal(d["deviceSnCode"]) ?? strVal(d["deviceSncode"]) ?? strVal(d["snCode"]) ?? ""
+        let desc = (d["description"] as? String) ?? ""
+        return (sn, desc)
     }
 }
