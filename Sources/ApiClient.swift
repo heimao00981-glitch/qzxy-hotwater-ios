@@ -19,6 +19,13 @@ struct Snapshot {
     var signed: Bool?
 }
 
+struct DeviceInfo {
+    var name: String
+    var sn: String
+    var mac: String
+    var commType: Int?
+}
+
 struct CloseResult {
     var orderNo: String
     var closed: Bool
@@ -145,6 +152,30 @@ struct ApiClient {
         var f = authParams(s)
         for (k, v) in extra { f[k] = v }
         return f
+    }
+
+    // MARK: - 设备码
+
+    /// 水表贴纸二维码内容形如 KLCXKJ-Water,G,159084186513（G=4G 型，M=蓝牙型）
+    /// 最后一段 12 位数字就是设备号（snCode，同时也是 macAddress 的入口参数）
+    static func parseSnCode(_ raw: String) -> String? {
+        let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if s.isEmpty || s.lowercased().hasPrefix("http") { return nil }
+        let parts = s.components(separatedBy: CharacterSet(charactersIn: ",，;； \n\t")).filter { !$0.isEmpty }
+        guard let last = parts.last else { return nil }
+        let ok = last.range(of: "^[0-9A-Za-z]{6,32}$", options: .regularExpression) != nil
+        return ok ? last.uppercased() : nil
+    }
+
+    /// /device/info/mac?macAddress=12位设备号 → 水表名称 / snCode / 通信类型
+    static func deviceInfo(_ s: Session, sn: String) async -> DeviceInfo? {
+        guard let j = try? await call("GET", "/device/info/mac", params: authForm(s, ["macAddress": sn])),
+              (j["success"] as? Bool) == true,
+              let d = j["data"] as? [String: Any] else { return nil }
+        return DeviceInfo(name: (d["deviceName"] as? String) ?? "",
+                          sn: strVal(d["snCode"]) ?? sn,
+                          mac: (d["macAddress"] as? String) ?? "",
+                          commType: intVal(d["communicationTypeId"]))
     }
 
     // MARK: - 登录
