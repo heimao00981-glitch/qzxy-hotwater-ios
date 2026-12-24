@@ -15,10 +15,189 @@ struct RootView: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
+        TabView {
+            HotTab()
+                .tabItem { Label("热水", systemImage: "flame.fill") }
+            DrinkView()
+                .tabItem { Label("饮水", systemImage: "drop.triangle.fill") }
+        }
+    }
+}
+
+/// 热水分页：趣智校园 · 凯路热水表（v3-api.china-qzxy.cn）
+struct HotTab: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
         if model.session == nil {
             LoginView()
         } else {
             HomeView()
+        }
+    }
+}
+
+/// 饮水分页：汉拓 HENTRE 直饮水机（smartmgr.hentre.com），另一套后端、另一个设备
+struct DrinkView: View {
+    @EnvironmentObject var model: AppModel
+    @State private var editing = false
+
+    private static let df: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "MM-dd HH:mm"
+        return f
+    }()
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if let d = model.drink {
+                    Section {
+                        HStack {
+                            Text("状态")
+                            Spacer()
+                            Text(d.online ? "在线" : "离线")
+                                .foregroundStyle(d.online ? Color.green : Color.red)
+                        }
+                        HStack {
+                            Text("设备")
+                            Spacer()
+                            Text(d.name.isEmpty ? "—" : d.name)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.trailing)
+                        }
+                        if !d.project.isEmpty {
+                            HStack {
+                                Text("项目")
+                                Spacer()
+                                Text(d.project).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
+                            }
+                        }
+                        HStack {
+                            Text("饮水机号")
+                            Spacer()
+                            Text(d.did).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+                        }
+                        if !d.firmware.isEmpty {
+                            HStack {
+                                Text("固件")
+                                Spacer()
+                                Text(d.firmware).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+
+                    Section {
+                        if d.rateNormal > 0 {
+                            HStack { Text("常温水"); Spacer(); Text(String(format: "¥%.2f / 升", d.rateNormal)).font(.body.monospacedDigit()) }
+                        }
+                        if d.rateHot > 0 {
+                            HStack { Text("热水"); Spacer(); Text(String(format: "¥%.2f / 升", d.rateHot)).font(.body.monospacedDigit()) }
+                        }
+                        if d.rateIce > 0 {
+                            HStack { Text("冰水"); Spacer(); Text(String(format: "¥%.2f / 升", d.rateIce)).font(.body.monospacedDigit()) }
+                        }
+                        if d.rateNormal <= 0 && d.rateHot <= 0 && d.rateIce <= 0 {
+                            Text("服务端没返回费率").foregroundStyle(.secondary)
+                        }
+                    } header: {
+                        Text("费率（按出水量计费）")
+                    } footer: {
+                        Text("先出水后扣费，走支付宝免密代扣；费用由汉拓服务端按实际出水量结算，本 App 不接触支付。")
+                    }
+
+                    Section("用量") {
+                        HStack {
+                            Text("累计出水")
+                            Spacer()
+                            Text(String(format: "%.2f 升", d.totalQty)).font(.body.monospacedDigit())
+                        }
+                        if let t = d.lastUse {
+                            HStack {
+                                Text("上次使用")
+                                Spacer()
+                                Text(Self.df.string(from: t)).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                } else if model.drinkBusy {
+                    Section { HStack(spacing: 10) { ProgressView(); Text("查询中…").foregroundStyle(.secondary) } }
+                } else if !model.drinkError.isEmpty {
+                    Section { Text(model.drinkError).foregroundStyle(.red) }
+                }
+
+                Section {
+                    Button {
+                        Task { await model.refreshDrink() }
+                    } label: {
+                        Label("刷新", systemImage: "arrow.clockwise")
+                    }
+                    .disabled(model.drinkBusy)
+                    Button {
+                        editing = true
+                    } label: {
+                        Label("修改饮水机号", systemImage: "number")
+                    }
+                }
+
+                Section {
+                    Text("这台直饮水机和「热水」页的凯路热水表是两套完全不同的后台、两台不同的设备，所以分开两页。\n\n接水需要支付宝免密代扣签约，出水这一步只能在支付宝里做；本页只查状态和费率，不产生订单、不扣费。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .navigationTitle("饮水机")
+            .navigationBarTitleDisplayMode(.inline)
+            .refreshable { await model.refreshDrink() }
+            .task { if model.drink == nil { await model.refreshDrink() } }
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    if model.drinkBusy { ProgressView() }
+                }
+            }
+            .sheet(isPresented: $editing) {
+                DrinkBindSheet().environmentObject(model)
+            }
+        }
+    }
+}
+
+struct DrinkBindSheet: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var code = ""
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("饮水机号（屏幕上的饮水ID 后补 0）", text: $code)
+                        .keyboardType(.numberPad)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                } footer: {
+                    Text("饮水机蓝屏上「饮水ID」显示 15 位，例如 865016052934080；接口要的 did 是 16 位，在后面补一个 0：8650160529340800。")
+                }
+                Section {
+                    Button {
+                        let c = code.trimmingCharacters(in: .whitespacesAndNewlines)
+                        model.setDrinkDid(c)
+                        dismiss()
+                        Task { await model.refreshDrink() }
+                    } label: {
+                        Text("保存并查询")
+                    }
+                    .disabled(code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+            .navigationTitle("饮水机号")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                }
+            }
+            .onAppear { code = model.drinkDid }
         }
     }
 }
