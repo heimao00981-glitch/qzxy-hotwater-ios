@@ -73,8 +73,7 @@ struct LoginView: View {
 
 struct HomeView: View {
     @EnvironmentObject var model: AppModel
-    @State private var showSn = false
-    @State private var snInput = ""
+    @State private var showBind = false
 
     var body: some View {
         NavigationStack {
@@ -103,6 +102,13 @@ struct HomeView: View {
                         Text("设备码")
                         Spacer()
                         Text(model.snCode.isEmpty ? "未设置" : model.snCode).foregroundStyle(.secondary)
+                    }
+                    if !model.deviceName.isEmpty {
+                        HStack {
+                            Text("设备名称")
+                            Spacer()
+                            Text(model.deviceName).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
+                        }
                     }
                     if let s = model.session, !s.name.isEmpty {
                         HStack {
@@ -133,10 +139,9 @@ struct HomeView: View {
                         Label("本月账单", systemImage: "doc.text")
                     }
                     Button {
-                        snInput = model.snCode
-                        showSn = true
+                        showBind = true
                     } label: {
-                        Label("修改设备码", systemImage: "qrcode.viewfinder")
+                        Label("绑定 / 修改设备", systemImage: "qrcode.viewfinder")
                     }
                 }
 
@@ -162,16 +167,8 @@ struct HomeView: View {
             } message: {
                 Text(model.alertText)
             }
-            .alert("设备码", isPresented: $showSn) {
-                TextField("snCode", text: $snInput)
-                    .textInputAutocapitalization(.characters)
-                    .autocorrectionDisabled()
-                Button("保存") {
-                    model.setSn(snInput.trimmingCharacters(in: .whitespacesAndNewlines))
-                }
-                Button("取消", role: .cancel) {}
-            } message: {
-                Text("水表/热水器二维码上的 snCode（如 QZXY20230001 或 AABBCCDDEEFF）")
+            .sheet(isPresented: $showBind) {
+                BindSheet().environmentObject(model)
             }
             .sheet(isPresented: $model.showBills) {
                 NavigationStack {
@@ -187,6 +184,56 @@ struct HomeView: View {
                             Button("关闭") { model.showBills = false }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+struct BindSheet: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var code = ""
+    @State private var scanning = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("12 位设备号，如 159084186513", text: $code)
+                        .textInputAutocapitalization(.characters)
+                        .autocorrectionDisabled()
+                        .keyboardType(.asciiCapable)
+                    Button {
+                        scanning = true
+                    } label: {
+                        Label("扫水表上的二维码", systemImage: "qrcode.viewfinder")
+                    }
+                } footer: {
+                    Text("扫的是水表上「扫码用水」那张贴纸，内容长这样：KLCXKJ-Water,G,159084186513，最后那串 12 位数字就是设备码。机器铭牌上的小二维码（厂家出厂信息）和「扫码下载 App」都不是。")
+                }
+                Section {
+                    Button {
+                        let c = code.trimmingCharacters(in: .whitespacesAndNewlines)
+                        dismiss()
+                        Task { await model.bindSn(c) }
+                    } label: {
+                        Text("保存并查询设备")
+                    }
+                    .disabled(code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+            .navigationTitle("绑定设备")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                }
+            }
+            .onAppear { code = model.snCode }
+            .fullScreenCover(isPresented: $scanning) {
+                ScannerScreen { raw in
+                    dismiss()
+                    Task { await model.applyScan(raw) }
                 }
             }
         }

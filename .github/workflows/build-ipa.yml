@@ -36,15 +36,15 @@ jobs:
         run: |
           mkdir -p out/Payload
           cp -R build/Build/Products/Release-iphoneos/QzxyHotWater.app out/Payload/
-          cd out && zip -qry "../QzxyHotWater-1.0.1.ipa" Payload && cd ..
-          ls -la QzxyHotWater-1.0.1.ipa
-          shasum -a 256 QzxyHotWater-1.0.1.ipa
+          cd out && zip -qry "../QzxyHotWater-1.2.0.ipa" Payload && cd ..
+          ls -la QzxyHotWater-1.2.0.ipa
+          shasum -a 256 QzxyHotWater-1.2.0.ipa
 
       - name: Publish release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release delete v1.0.1 -y --cleanup-tag || true
-          gh release create v1.0.1 "QzxyHotWater-1.0.1.ipa" \
-            --title "趣智热水 v1.0.1（iOS 原生 · 无广告）" \
-            --notes "适配微信免密代扣（签约状态 + 一卡通余额 + 结算金额）。未签名 IPA，TrollStore 直接安装。"
+          gh release delete v1.2.0 -y --cleanup-tag || true
+          gh release create v1.2.0 "QzxyHotWater-1.2.0.ipa" \
+            --title "趣智热水 v1.2.0（iOS 原生 · 无广告）" \
+            --notes "v1.2.0：绑定设备页加扫码（解析 KLCXKJ-Water,G,12位设备号）+ /device/info/mac 校验并显示水表名称/通信类型。未签名 IPA，TrollStore 直接安装。"

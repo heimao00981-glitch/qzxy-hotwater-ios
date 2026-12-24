@@ -8,6 +8,8 @@ final class AppModel: ObservableObject {
     @Published var using: Bool = false
     @Published var usingText: String = ""
     @Published var signed: Bool? = nil
+    @Published var deviceName: String = ""
+    @Published var commType: Int? = nil
     @Published var snCode: String
     @Published var busy: Bool = false
     @Published var showAlert: Bool = false
@@ -86,6 +88,8 @@ final class AppModel: ObservableObject {
         using = false
         usingText = ""
         signed = nil
+        deviceName = ""
+        commType = nil
         bills = []
         showBills = false
     }
@@ -110,8 +114,51 @@ final class AppModel: ObservableObject {
             } else if !snap.using {
                 saveOrder(nil)
             }
+            if deviceName.isEmpty, !snCode.isEmpty, let info = await ApiClient.deviceInfo(s, sn: snCode) {
+                deviceName = info.name
+                commType = info.commType
+            }
         } catch {
             handle(error, fallbackTitle: "刷新失败")
+        }
+    }
+
+    // MARK: - 设备码绑定
+
+    /// 扫到二维码后的入口：能解析出设备号就去服务端查一次，查到了才算绑定成功
+    func applyScan(_ raw: String) async {
+        guard let code = ApiClient.parseSnCode(raw) else {
+            let short = raw.count > 70 ? String(raw.prefix(70)) + "…" : raw
+            setAlert("这不是设备码", "扫到的内容：\(short)\n\n要扫的是水表上那张「扫码用水」贴纸，内容长这样：\nKLCXKJ-Water,G,159084186513\n最后那串 12 位数字才是设备码。")
+            return
+        }
+        await bindSn(code)
+    }
+
+    func bindSn(_ code: String) async {
+        guard let s = session else { return }
+        let c = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        if c.isEmpty {
+            setAlert("绑定设备", "设备号是空的")
+            return
+        }
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
+        if let info = await ApiClient.deviceInfo(s, sn: c) {
+            setSn(info.sn.isEmpty ? c : info.sn)
+            deviceName = info.name
+            commType = info.commType
+            await refresh()
+            var lines = ["设备：\(info.name.isEmpty ? "（服务端没给名称）" : info.name)"]
+            if let ct = info.commType {
+                lines.append("通信类型：\(ct == 4 ? "4G 网络型（服务端直接下发，不碰蓝牙）" : "类型 \(ct)")")
+            }
+            setAlert("✅ 设备码已设置", lines.joined(separator: "\n"))
+        } else {
+            // 查不到也可能是接口临时抽风：先存下来，别让用户白扫
+            setSn(c)
+            setAlert("设备号没查到", "服务端没返回 \(c) 对应的水表。可能是抄错了一位，也可能这个号还没录入平台；已先存下，刷新会重试。")
         }
     }
 
@@ -135,7 +182,7 @@ final class AppModel: ObservableObject {
     func openWater() async {
         guard let s = session else { return }
         if snCode.isEmpty {
-            setAlert("开热水", "还没设置设备码，点「修改设备码」填水表二维码上的编号")
+            setAlert("开热水", "还没设置设备码，点「绑定 / 修改设备」扫水表上的二维码")
             return
         }
         guard !busy else { return }
