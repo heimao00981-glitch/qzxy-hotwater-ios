@@ -1,0 +1,50 @@
+name: build-ipa
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Make app icon
+        run: python3 scripts/make_icon.py
+
+      - name: Install xcodegen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild -project QzxyHotWater.xcodeproj -scheme QzxyHotWater \
+            -configuration Release -sdk iphoneos -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build | tee build.log | tail -30
+          ls -la build/Build/Products/Release-iphoneos/
+
+      - name: Package IPA
+        run: |
+          mkdir -p out/Payload
+          cp -R build/Build/Products/Release-iphoneos/QzxyHotWater.app out/Payload/
+          cd out && zip -qry "../QzxyHotWater-1.0.0.ipa" Payload && cd ..
+          ls -la QzxyHotWater-1.0.0.ipa
+          shasum -a 256 QzxyHotWater-1.0.0.ipa
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete v1.0.0 -y --cleanup-tag || true
+          gh release create v1.0.0 "QzxyHotWater-1.0.0.ipa" \
+            --title "趣智热水 v1.0.0（iOS 原生 · 无广告）" \
+            --notes "SwiftUI 原生客户端。未签名 IPA，TrollStore（巨魔）直接安装。iOS 16+，iPhone / iPad。"
