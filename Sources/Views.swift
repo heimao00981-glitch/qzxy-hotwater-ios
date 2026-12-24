@@ -221,6 +221,39 @@ struct BindSheet: View {
                     }
                     .disabled(code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
+                Section {
+                    Button {
+                        Task { await model.discoverSnFromBills() }
+                    } label: {
+                        HStack {
+                            Label("找不到贴纸？从账单里反查设备码", systemImage: "clock.arrow.circlepath")
+                            if model.busy {
+                                Spacer()
+                                ProgressView()
+                            }
+                        }
+                    }
+                    .disabled(model.busy)
+                } footer: {
+                    Text("翻最近几个月的账单，逐条查详情里的 deviceSnCode。只读，不产生任何订单。")
+                }
+                if !model.snCandidates.isEmpty {
+                    Section("账单里的设备（点一下绑定）") {
+                        ForEach(model.snCandidates) { c in
+                            Button {
+                                dismiss()
+                                Task { await model.bindSn(c.sn) }
+                            } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(c.sn).font(.body.monospacedDigit())
+                                    if !c.desc.isEmpty {
+                                        Text(c.desc).font(.caption).foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
             .navigationTitle("绑定设备")
             .navigationBarTitleDisplayMode(.inline)

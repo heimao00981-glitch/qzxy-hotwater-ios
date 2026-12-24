@@ -25,13 +25,13 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: cn.qzxy.hotwater
         PRODUCT_NAME: QzxyHotWater
-        MARKETING_VERSION: "1.2.0"
+        MARKETING_VERSION: "1.3.0"
         CURRENT_PROJECT_VERSION: "1"
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: "YES"
         INFOPLIST_KEY_CFBundleDisplayName: "趣智热水"
-        INFOPLIST_KEY_CFBundleShortVersionString: "1.2.0"
+        INFOPLIST_KEY_CFBundleShortVersionString: "1.3.0"
         INFOPLIST_KEY_NSCameraUsageDescription: "扫描水表上的设备二维码，用于识别设备号"
         INFOPLIST_KEY_UILaunchScreen_Generation: "YES"
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: "YES"

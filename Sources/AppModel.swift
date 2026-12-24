@@ -17,6 +17,8 @@ final class AppModel: ObservableObject {
     @Published var alertText: String = ""
     @Published var showBills: Bool = false
     @Published var bills: [String] = []
+    @Published var snCandidates: [SnChoice] = []
+    @Published var scanningBills: Bool = false
 
     private var orderNo: String?
 
@@ -162,6 +164,34 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// 没贴纸时的退路：翻最近几个月的账单，逐条查详情里的 deviceSnCode
+    func discoverSnFromBills() async {
+        guard let s = session else { return }
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
+        var found: [SnChoice] = []
+        var seen = Set<String>()
+        for i in 0..<6 {
+            let m = ApiClient.monthString(i)
+            guard let items = try? await ApiClient.billItems(s, month: m), !items.isEmpty else { continue }
+            for it in items.reversed() {
+                if it.orderId.isEmpty { continue }
+                guard let d = await ApiClient.billDetail(s, orderId: it.orderId, consumeDate: it.consumeDate),
+                      !d.sn.isEmpty else { continue }
+                let key = d.sn.uppercased()
+                if seen.insert(key).inserted {
+                    found.append(SnChoice(sn: d.sn, desc: d.desc.isEmpty ? it.desc : d.desc))
+                }
+            }
+            if !found.isEmpty { break }
+        }
+        snCandidates = found
+        if found.isEmpty {
+            setAlert("账单里没找到设备码", "最近 6 个月的账单里都没查到 deviceSnCode。可能是这个账号还没在本项目下产生过账单。")
+        }
+    }
+
     private func refreshQuiet() async {
         guard let s = session else { return }
         if let snap = try? await ApiClient.snapshot(s, sn: snCode) {
@@ -238,7 +268,15 @@ final class AppModel: ObservableObject {
         busy = true
         defer { busy = false }
         do {
-            bills = try await ApiClient.billList(s)
+            var arr: [String] = []
+            for i in 0..<4 {
+                let items = try await ApiClient.billItems(s, month: ApiClient.monthString(i))
+                if !items.isEmpty {
+                    arr = items.map { "\($0.consumeDate)  ¥\($0.money)  \($0.desc)" }
+                    break
+                }
+            }
+            bills = arr
             if bills.isEmpty {
                 setAlert("本月账单", "这个月还没有账单")
                 return
