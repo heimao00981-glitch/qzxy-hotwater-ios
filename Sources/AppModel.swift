@@ -20,6 +20,12 @@ final class AppModel: ObservableObject {
     @Published var snCandidates: [SnChoice] = []
     @Published var scanningBills: Bool = false
 
+    // 饮水机（汉拓 HENTRE，独立后端、独立分页）
+    @Published var drinkDid: String
+    @Published var drink: DrinkDevice?
+    @Published var drinkBusy: Bool = false
+    @Published var drinkError: String = ""
+
     private var orderNo: String?
 
     init() {
@@ -31,6 +37,27 @@ final class AppModel: ObservableObject {
         }
         snCode = UserDefaults.standard.string(forKey: "snCode") ?? ""
         orderNo = UserDefaults.standard.string(forKey: "orderNo")
+        drinkDid = UserDefaults.standard.string(forKey: "drinkDid") ?? HentreClient.defaultDid
+    }
+
+    // MARK: - 饮水机（只读：设备 / 在线 / 费率 / 累计用量）
+
+    func setDrinkDid(_ v: String) {
+        let t = v.trimmingCharacters(in: .whitespacesAndNewlines)
+        drinkDid = t
+        UserDefaults.standard.set(t, forKey: "drinkDid")
+    }
+
+    func refreshDrink() async {
+        guard !drinkBusy else { return }
+        drinkBusy = true
+        defer { drinkBusy = false }
+        do {
+            drink = try await HentreClient.schema(did: drinkDid)
+            drinkError = ""
+        } catch {
+            drinkError = error.localizedDescription
+        }
     }
 
     private func saveSession() {
@@ -212,7 +239,7 @@ final class AppModel: ObservableObject {
     func openWater() async {
         guard let s = session else { return }
         if snCode.isEmpty {
-            setAlert("开热水", "还没设置设备码，点「绑定 / 修改设备」扫水表上的二维码")
+            setAlert("开热水", "还没设置设备码，点「修改设备码」填水表二维码上的编号")
             return
         }
         guard !busy else { return }
